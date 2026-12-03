@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xucbala Map</title>
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#263b50">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Xucbala Map">
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/@tomickigrzegorz/leaflet-rotate@0.3.0/dist/leaflet-rotate.css">
+
+<style>
+* { box-sizing:border-box; }
+
+body {
+ margin:0;
+ background:#101a22;
+ color:white;
+ font-family:Arial,sans-serif;
+}
+
+header {
+ padding:16px;
+ background:#192832;
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+}
+
+header h2 {
+ margin:0;
+ font-size:20px;
+}
+
+.search { padding:12px; }
+
+input, select, textarea {
+ width:100%;
+ padding:13px;
+ border:1px solid #344650;
+ border-radius:9px;
+ background:#20313d;
+ color:white;
+ font-size:16px;
+ margin-bottom:10px;
+}
+
+button {
+ border:0;
+ border-radius:9px;
+ padding:12px;
+ background:#168b70;
+ color:white;
+ font-weight:bold;
+ font-size:14px;
+}
+
+.toolbar {
+ display:grid;
+ grid-template-columns:1fr 1fr;
+ gap:8px;
+ padding:0 12px 12px;
+}
+
+.toolbar button { width:100%; }
+
+.toolbar button:last-child {
+ grid-column:1 / -1;
+}
+
+#map {
+ height:55vh;
+ min-height:300px;
+}
+
+.panel { padding:15px; }
+
+.panel h3 { margin-top:5px; }
+
+.item {
+ background:#20313d;
+ padding:12px;
+ border-radius:10px;
+ margin-bottom:8px;
+}
+
+.item button {
+ margin-top:8px;
+ margin-right:5px;
+}
+
+.small {
+ color:#aebdc5;
+ font-size:13px;
+}
+
+#status {
+ padding:8px 15px;
+ color:#76d9b5;
+ font-size:13px;
+}
+
+#searchResult {
+ padding:0 15px 8px;
+ color:#76d9b5;
+ font-size:13px;
+}
+
+.owner-label {
+ background:#142b35;
+ color:#ffffff;
+ border:1px solid #35c9a0;
+ border-radius:7px;
+ padding:5px 8px;
+ font-size:13px;
+ font-weight:bold;
+ box-shadow:0 2px 7px rgba(0,0,0,0.6);
+ white-space:nowrap;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+ <h2>🏡 XUCBALA MAP</h2>
+ <span>3.3</span>
+</header>
+
+<div class="search">
+ <input id="search" placeholder="🔍 Ev və obyekt axtar...">
+</div>
+
+<div id="searchResult">
+ Axtarış üçün sakin və ya obyekt adı yaz.
+</div>
+
+<div class="toolbar">
+ <button onclick="startAdd()">＋ Yeni yer əlavə et</button>
+ <button onclick="switchMap()">🛰️ Xəritəni dəyiş</button>
+ <button onclick="exportData()">💾 Ehtiyat nüsxə</button>
+ <button onclick="document.getElementById('file').click()">📂 Bərpa et</button>
+ <button onclick="getAreaBounds()">📐 Ərazi koordinatlarını götür</button>
+</div>
+
+<input type="file" id="file" accept=".json,application/json" style="display:none">
+
+<div id="status">Məlumatlar telefonda saxlanılır.</div>
+
+<div id="map"></div>
+
+<div class="panel">
+<h3>📍 Yerlərim</h3>
+<div id="list"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/@tomickigrzegorz/leaflet-rotate@0.3.0/dist/leaflet-rotate.umd.min.js"></script>
+
+<script>
+
+const KEY = "xucbala_map_v2";
+
+let places = [];
+
+try {
+ places = JSON.parse(localStorage.getItem(KEY) || "[]");
+ if (!Array.isArray(places)) places = [];
+} catch(e) {
+ places = [];
+}
+
+let adding = false;
+let satelliteMode = false;
+let markers = [];
+
+const LABEL_ZOOM = 18;
+
+
+// XƏRİTƏ
+
+const map = L.map("map", {
+ center: [41.41512,48.46454],
+ zoom: 16,
+ rotate: true,
+ touchRotate: true,
+ dragRotate: true,
+ rotateControl: {
+  position: "topright",
+  behavior: "reset",
+  closeOnZeroBearing: false
+ }
+});
+
+
+// ADİ XƏRİTƏ
+
+const street = L.tileLayer(
+ "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+ {
+  attribution:"© OpenStreetMap"
+ }
+);
+
+
+// PEYK XƏRİTƏSİ
+
+const satellite = L.tileLayer(
+ "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+ {
+  attribution:"© Esri"
+ }
+);
+
+street.addTo(map);
+
+
+// OFFLINE XƏRİTƏ ÜÇÜN ƏRAZİ KOORDİNATLARI
+
+function getAreaBounds() {
+
+ const bounds = map.getBounds();
+
+ const coordinates = bounds.toBBoxString();
+
+ prompt(
+  "Xəritədə görünən ərazinin koordinatları (qərb, cənub, şərq, şimal):",
+  coordinates
+ );
+
+}
+
+
+// MƏLUMATLARI YADDA SAXLA
+
+function save() {
+ localStorage.setItem(KEY,JSON.stringify(places));
+
+ document.getElementById("status").innerText =
+ "✓ Məlumatlar yadda saxlanıldı.";
+}
+
+
+// HTML TƏHLÜKƏSİZLİYİ
+
+function escapeHTML(value) {
+ return String(value || "").replace(/[&<>"']/g,c=>({
+  "&":"&amp;",
+  "<":"&lt;",
+  ">":"&gt;",
+  '"':"&quot;",
+  "'":"&#39;"
+ })[c]);
+}
+
+
+// XƏRİTƏNİ DƏYİŞ
+
+function switchMap() {
+ if(satelliteMode) {
+  map.removeLayer(satellite);
+  street.addTo(map);
+ } else {
+  map.removeLayer(street);
+  satellite.addTo(map);
+ }
+
+ satelliteMode = !satelliteMode;
+}
+
+
+// YENİ YER ƏLAVƏ ET
+
+function startAdd() {
+ adding = true;
+ alert("İndi xəritədə evin və ya obyektin üzərinə toxun.");
+}
+
+
+map.on("click",function(e) {
+
+ if(!adding) return;
+
+ adding = false;
+
+ const name = prompt("Ev sahibinin və ya yerin adı:");
+
+ if(!name || !name.trim()) return;
+
+ const category = prompt(
+  "Kateqoriya yaz:\nEv / Mağaza / Obyekt / Müəssisə",
+  "Ev"
+ );
+
+ const note = prompt("Əlavə məlumat:");
+
+ places.push({
+  id:Date.now(),
+  name:name.trim(),
+  category:category || "Ev",
+  note:note || "",
+  lat:e.latlng.lat,
+  lng:e.latlng.lng
+ });
+
+ save();
+ render();
+});
+
+
+// NİŞANLARI GİZLƏT
+
+function hideMarkers() {
+ markers.forEach(m=>{
+  map.removeLayer(m);
+ });
+
+ markers=[];
+}
+
+
+// NİŞANLARI VƏ ADLARI GÖSTƏR
+
+function showMarkers(results) {
+
+ hideMarkers();
+
+ const showLabels = map.getZoom() >= LABEL_ZOOM;
+
+ results.forEach(item=>{
+
+  const i=item.index;
+  const p=item.place;
+
+  const marker=L.marker([p.lat,p.lng]).addTo(map);
+
+  if(showLabels) {
+   marker.bindTooltip(
+    escapeHTML(p.name),
+    {
+     permanent:true,
+     direction:"right",
+     offset:[12,0],
+     className:"owner-label"
+    }
+   );
+  }
+
+  marker.bindPopup(`
+   <b>${escapeHTML(p.name)}</b><br>
+   ${escapeHTML(p.category)}<br>
+   ${escapeHTML(p.note)}<br>
+
+   <button onclick="editPlace(${i})">
+    Redaktə et
+   </button>
+
+   <button onclick="deletePlace(${i})">
+    Sil
+   </button>
+  `);
+
+  markers.push(marker);
+ });
+}
+
+
+// XƏRİTƏDƏ GÖRÜNƏCƏK YERLƏR
+
+function refreshMarkers() {
+
+ const q=document.getElementById("search").value.toLowerCase().trim();
+
+ let results=[];
+
+ if(q) {
+
+  results=places
+   .map((p,index)=>({place:p,index:index}))
+   .filter(item=>
+    (
+     item.place.name+" "+
+     item.place.category+" "+
+     item.place.note
+    ).toLowerCase().includes(q)
+   );
+
+ } else {
+
+  if(map.getZoom() >= LABEL_ZOOM) {
+
+   results=places.map((p,index)=>({
+    place:p,
+    index:index
+   }));
+
+  }
+ }
+
+ showMarkers(results);
+}
+
+
+// AXTARIŞ
+
+function searchPlaces() {
+
+ const q=document.getElementById("search").value.toLowerCase().trim();
+
+ const result=document.getElementById("searchResult");
+
+ if(!q) {
+
+  refreshMarkers();
+
+  if(map.getZoom() >= LABEL_ZOOM) {
+   result.innerText="✓ "+places.length+" yer xəritədə göstərilir.";
+  } else {
+   result.innerText="Yaxınlaşdırdıqda ev sahiblərinin adları görünəcək.";
+  }
+
+  return;
+ }
+
+ const matches=places
+  .map((p,index)=>({place:p,index:index}))
+  .filter(item=>
+   (
+    item.place.name+" "+
+    item.place.category+" "+
+    item.place.note
+   ).toLowerCase().includes(q)
+  );
+
+ if(matches.length===0) {
+
+  hideMarkers();
+  result.innerText="Heç bir uyğun nəticə tapılmadı.";
+  return;
+ }
+
+ showMarkers(matches);
+
+ result.innerText="✓ "+matches.length+" uyğun nəticə tapıldı.";
+
+ if(matches.length===1) {
+
+  const p=matches[0].place;
+
+  map.setView([p.lat,p.lng],19);
+
+  setTimeout(()=>{
+   if(markers.length) markers[0].openPopup();
+  },300);
+
+ } else {
+
+  const bounds=L.latLngBounds(
+   matches.map(item=>[
+    item.place.lat,
+    item.place.lng
+   ])
+  );
+
+  map.fitBounds(bounds,{padding:[40,40]});
+ }
+}
+
+
+// YAXINLAŞDIRMA DƏYİŞƏNDƏ
+
+map.on("zoomend",function() {
+ searchPlaces();
+});
+
+
+// YERLƏRİN SİYAHISI
+
+function render() {
+
+ const list=document.getElementById("list");
+
+ list.innerHTML="";
+
+ places.forEach((p,i)=>{
+
+  const div=document.createElement("div");
+
+  div.className="item";
+
+  div.innerHTML=`
+
+   <b>🏠 ${escapeHTML(p.name)}</b>
+
+   <div class="small">
+    ${escapeHTML(p.category)}
+   </div>
+
+   <div class="small">
+    ${escapeHTML(p.note)}
+   </div>
+
+   <button onclick="goTo(${i})">
+    Xəritədə göstər
+   </button>
+
+   <button onclick="editPlace(${i})">
+    ✏️ Redaktə
+   </button>
+
+   <button onclick="deletePlace(${i})">
+    🗑️ Sil
+   </button>
+  `;
+
+  list.appendChild(div);
+ });
+
+ searchPlaces();
+}
+
+
+// XƏRİTƏDƏ GÖSTƏR
+
+function goTo(i) {
+
+ const p=places[i];
+
+ document.getElementById("search").value=p.name;
+
+ searchPlaces();
+
+ map.setView([p.lat,p.lng],19);
+}
+
+
+// REDAKTƏ
+
+function editPlace(i) {
+
+ const p=places[i];
+
+ const name=prompt("Ad:",p.name);
+
+ if(name===null || !name.trim()) return;
+
+ const category=prompt("Kateqoriya:",p.category);
+
+ if(category===null) return;
+
+ const note=prompt("Əlavə məlumat:",p.note);
+
+ if(note===null) return;
+
+ p.name=name.trim();
+ p.category=category;
+ p.note=note;
+
+ save();
+ render();
+}
+
+
+// SİLMƏ
+
+function deletePlace(i) {
+
+ if(!confirm("Bu məlumatı silmək istəyirsən?")) return;
+
+ places.splice(i,1);
+
+ save();
+ render();
+}
+
+
+// AXTARIŞ
+
+document.getElementById("search")
+.addEventListener("input",searchPlaces);
+
+
+// EHTİYAT NÜSXƏSİ
+
+function exportData() {
+
+ const blob=new Blob(
+  [JSON.stringify(places,null,2)],
+  {type:"application/json"}
+ );
+
+ const url=URL.createObjectURL(blob);
+
+ const a=document.createElement("a");
+
+ a.href=url;
+ a.download="XucbalaMap_Backup.json";
+
+ a.click();
+
+ setTimeout(()=>{
+  URL.revokeObjectURL(url);
+ },1000);
+}
+
+
+// BƏRPA
+
+document.getElementById("file")
+.addEventListener("change",function(){
+
+ const file=this.files[0];
+
+ if(!file) return;
+
+ const reader=new FileReader();
+
+ reader.onload=function(){
+
+  try {
+
+   const data=JSON.parse(reader.result);
+
+   if(!Array.isArray(data)) throw new Error();
+
+   if(!confirm("Mövcud məlumatlar əvəz edilsin?")) return;
+
+   places=data;
+
+   save();
+   render();
+
+   alert("Məlumatlar bərpa edildi!");
+
+  } catch(e) {
+
+   alert("Fayl düzgün deyil!");
+  }
+ };
+
+ reader.readAsText(file);
+
+ this.value="";
+});
+
+
+// İLK AÇILIŞ
+
+render();
+
+// PWA SERVICE WORKER
+if ("serviceWorker" in navigator) {
+ window.addEventListener("load", () => {
+  navigator.serviceWorker.register("./service-worker.js")
+   .catch(error => console.error("Service Worker xətası:", error));
+ });
+}
+
+</script>
+</body>
+</html>
