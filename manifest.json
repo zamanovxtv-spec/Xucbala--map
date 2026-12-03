@@ -1,0 +1,11 @@
+{
+  "name": "Xucbala Map",
+  "short_name": "Xucbala",
+  "description": "Xucbala kəndinin şəxsi xəritəsi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101a22",
+  "theme_color": "#263b50"
+}
